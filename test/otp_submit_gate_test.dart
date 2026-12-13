@@ -8,9 +8,13 @@ void main() {
       '01099900022',
       '01099900033',
       '01099900044',
+      '01099900055',
+      '01099900066',
       '201099900011',
       '+201099900022',
       '00201099900033',
+      '201099900055',
+      '+201099900066',
     ]) {
       for (final c in ['1', '2', '3', '4', '5', '6']) {
         expect(LoginScreen.isOtpSubmittable(phone, c), isTrue,
@@ -23,6 +27,10 @@ void main() {
     for (final bad in ['0', '7', '00', '12', '123456', '', '   ']) {
       expect(LoginScreen.isOtpSubmittable('01099900011', bad), isFalse,
           reason: 'code "$bad" must not be submitted');
+      expect(LoginScreen.isOtpSubmittable('01099900055', bad), isFalse,
+          reason: 'pickup code "$bad" must not be submitted');
+      expect(LoginScreen.isOtpSubmittable('01099900066', bad), isFalse,
+          reason: 'jumbo code "$bad" must not be submitted');
     }
   });
 
@@ -37,7 +45,7 @@ void main() {
   test('unlisted numbers are never treated as test numbers', () {
     expect(LoginScreen.isDriverTestNumber('01012345678'), isFalse);
     expect(LoginScreen.isDriverTestNumber('01021070461'), isFalse);
-    for (final p in ['01099900011', '201099900044', '+201099900022']) {
+    for (final p in ['01099900011', '201099900044', '+201099900022', '01099900055', '01099900066']) {
       expect(LoginScreen.isDriverTestNumber(p), isTrue, reason: p);
     }
   });

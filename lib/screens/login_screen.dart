@@ -30,6 +30,8 @@ static const List<String> driverTestPhones = <String>[
   '201099900022',
   '201099900033',
   '201099900044',
+  '201099900055',
+  '201099900066',
 ];
 
 /// Canonical 20-form for a typed phone (`01…`, `201…`, `+20…`, `0020…`).
