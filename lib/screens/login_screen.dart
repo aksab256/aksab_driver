@@ -21,6 +21,37 @@ class LoginScreen extends StatefulWidget {
 
   @override
   _LoginScreenState createState() => _LoginScreenState();
+
+/// OTP submit gate: driver test numbers accept a single 1-6 digit;
+/// everyone else keeps the 6-digit minimum. The backend stays authoritative
+/// for OTP validity. Pure and unit-testable.
+static const List<String> driverTestPhones = <String>[
+  '201099900011',
+  '201099900022',
+  '201099900033',
+  '201099900044',
+];
+
+/// Canonical 20-form for a typed phone (`01…`, `201…`, `+20…`, `0020…`).
+static String canonicalDriverTestPhone(String input) {
+  var digits = input.trim().replaceAll(RegExp(r'\s+'), '');
+  if (digits.startsWith('+')) digits = digits.substring(1);
+  digits = digits.replaceAll(RegExp(r'\D'), '');
+  if (digits.startsWith('00')) digits = digits.substring(2);
+  if (digits.startsWith('20')) return digits;
+  if (digits.startsWith('0')) return '2$digits';
+  if (digits.isEmpty) return '';
+  return '20$digits';
+}
+
+static bool isDriverTestNumber(String phone) =>
+    driverTestPhones.contains(canonicalDriverTestPhone(phone));
+
+static bool isOtpSubmittable(String phone, String input) {
+  final code = input.trim();
+  if (isDriverTestNumber(phone)) return RegExp(r'^[1-6]$').hasMatch(code);
+  return code.length >= 6;
+}
 }
 
 class _LoginScreenState extends State<LoginScreen> {
@@ -192,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
                   ),
                   onPressed: () async {
-                    if (otpController.text.trim().length < 6) return;
+                    if (!LoginScreen.isOtpSubmittable(formattedPhone, otpController.text)) return;
                     
                     Navigator.pop(context); // إغلاق الديالوج
                     setState(() => _isLoading = true);
