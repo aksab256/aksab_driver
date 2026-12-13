@@ -110,9 +110,10 @@ class AkedlyAuthService {
     }
   }
 
-  /// Builds the phase-1 request profile for [role]. Pure and testable:
+  /// Builds the registration profile for [role]. Pure and testable:
   /// vehicle/referral ride along only for free_driver (kept for the admin
-  /// review); other roles send the minimal profile.
+  /// review); other roles send the minimal profile. Sent to register-verify
+  /// after OTP proof (previously to register-request).
   static Map<String, dynamic> buildRequestProfile({
     required String role,
     required String fullname,

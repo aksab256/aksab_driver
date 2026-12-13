@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';              
 import 'package:sizer/sizer.dart';                   
 import 'package:cloud_firestore/cloud_firestore.dart';                                                                    
-import 'package:url_launcher/url_launcher.dart';                                                                          
+import 'package:url_launcher/url_launcher.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'login_screen.dart';                                                                          
 import 'package:aksab_driver/services/akedly_auth_service.dart';
 import '../core/app_links.dart';
 import '../services/auth_error_messages.dart';
@@ -20,6 +22,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _vehicleConfig; 
 
   bool _isLoading = false;
+  String? _regTxId;
   bool _obscurePassword = true;                        
   bool _obscureConfirmPassword = true;                 
   bool _privacyAccepted = false;                                                                                              
@@ -65,9 +68,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         print("Error fetching active campaign: $e");       
       }
                                                            
-      // Phase 1 of the new flow: pending request only - no OTP is
-      // sent before admin approval. Vehicle/referral ride along for
-      // the admin review; the OTP arrives at first login after approval.
+      // OTP-first registration: verify the number now, then create a UID-keyed
+      // pending doc server-side. Vehicle/referral ride along for the admin
+      // review; approval keeps the same UID with no later migration.
       final profile = AkedlyAuthService.buildRequestProfile(
         role: _selectedRole,
         fullname: _nameController.text.trim(),
@@ -76,16 +79,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
         referredBy: _referralController.text,
         appliedCampaignId: currentActiveCampaignId,
       );
-      final reqRes = await _authService.registerRequest(
-        phoneNumber: _phoneController.text.trim(),
-        role: _selectedRole,
-        profile: profile,
+      final regRes = await _authService.registerSend(
+        _phoneController.text.trim(),
+        _selectedRole,
       );
-      if (!reqRes.isSuccess) {
-        _showMsg(reqRes.message ?? '❌ تعذّر إرسال الطلب');
+      if (!regRes.isSuccess) {
+        _showMsg(regRes.message ?? '❌ فشل إرسال كود التحقق');
         return;
       }
-      _showSuccessDialog();                               
+      final String txId = regRes.data ?? '';
+      if (txId.isEmpty) {
+        _showMsg('❌ تعذّر بدء التحقق');
+        return;
+      }
+      _regTxId = txId;
+      if (!mounted) return;
+      _showRegisterOTPDialog(_phoneController.text.trim(), profile);
     } on RegisterException catch (e) {
       // رسائل مفهومة حسب كود الاستجابة الفعلي (400/403/404/409/410/429) دون تفاصيل داخلية.
       _showMsg('❌ ${AuthErrorMessages.registerMessage(e.statusCode)}');
@@ -175,12 +184,86 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     },                                                                          
                   ),                                                                 );                                                                 }
 
-  void _showMsg(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m, textAlign: TextAlign.right, style: TextStyle(fontFamily: 'Cairo', fontSize: 13.sp))));
+  void _showRegisterOTPDialog(String phone, Map<String, dynamic> profile) {
+    final otpController = TextEditingController();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+        title: Text("تأكيد رقم الهاتف", textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Cairo', fontSize: 18.sp, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text("أدخل كود التحقق المرسل إلى الرقم\n$phone", textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Cairo', fontSize: 13.sp, color: Colors.grey[700])),
+            SizedBox(height: 3.h),
+            TextField(
+              controller: otpController,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              style: TextStyle(letterSpacing: 6, fontSize: 22.sp, fontWeight: FontWeight.bold, color: const Color(0xFFFF5722)),
+              decoration: InputDecoration(
+                hintText: "------",
+                filled: true,
+                fillColor: Colors.grey[100],
+                contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _handleRegister();
+              },
+              child: Text("إعادة إرسال الكود", style: TextStyle(fontFamily: 'Cairo', fontSize: 13.sp, color: Colors.orange[900], fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 1.h),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text("إلغاء", style: TextStyle(fontFamily: 'Cairo', fontSize: 14.sp, color: Colors.grey, fontWeight: FontWeight.bold)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF5722), padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 1.5.h), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                  onPressed: () async {
+                    if (!LoginScreen.isOtpSubmittable(phone, otpController.text)) return;
+                    final code = otpController.text.trim();
+                    final navigator = Navigator.of(context);
+                    Navigator.pop(context);
+                    setState(() => _isLoading = true);
+                    try {
+                      final result = await _authService.registerVerify(
+                        transactionReqID: _regTxId!,
+                        otp: code,
+                        phoneNumber: phone,
+                        profile: profile,
+                      );
+                      await FirebaseAuth.instance.signInWithCustomToken(result.customToken);
+                      if (mounted) navigator.popUntil((route) => route.isFirst);
+                    } on RegisterException catch (e) {
+                      if (mounted) setState(() => _isLoading = false);
+                      _showMsg('❌ ${AuthErrorMessages.registerMessage(e.statusCode)}');
+                      if (e.statusCode == 400 && mounted) _showRegisterOTPDialog(phone, profile);
+                    } catch (_) {
+                      if (mounted) setState(() => _isLoading = false);
+                      _showMsg('❌ تعذّر إتمام التسجيل');
+                    }
+                  },
+                  child: Text("تأكيد", style: TextStyle(fontFamily: 'Cairo', color: Colors.white, fontSize: 14.sp, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-  void _showSuccessDialog() {                            showDialog(
-      context: context,                                                                    barrierDismissible: false,                           builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(35)),                                                   content: Column(                                                                       mainAxisSize: MainAxisSize.min,                       children: [                                                                           const Icon(Icons.check_circle_outline, color: Colors.green, size: 90),                                                                    SizedBox(height: 2.h),                                                              Text("طلبك قيد المراجعة", style: TextStyle(fontFamily: 'Cairo', fontSize: 20.sp, fontWeight: FontWeight.bold)),                                                                                SizedBox(height: 1.h),                                                              Text("سيتم تفعيل حسابك كـ ${_selectedRole == 'delivery_supervisor' ? 'مشرف' : 'شريك'} خلال 24 ساعة.", textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Cairo', fontSize: 13.sp, color: Colors.grey[700])),                                                                                     SizedBox(height: 4.h),
-            SizedBox(                                                                              width: double.infinity,                              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange[900], shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), padding: EdgeInsets.symmetric(vertical: 2.h)),                                                         onPressed: () {                                                                        Navigator.pop(context);                                                              Navigator.pop(context);                                                            },                                                                                  child: Text("تم", style: TextStyle(color: Colors.white, fontFamily: 'Cairo', fontSize: 15.sp, fontWeight: FontWeight.bold)),                                                                 ),
-            ),                                                                 ],                                                                 ),                                                                 ),                                                                 );                                                                 }
+  void _showMsg(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m, textAlign: TextAlign.right, style: TextStyle(fontFamily: 'Cairo', fontSize: 13.sp))));
 }
