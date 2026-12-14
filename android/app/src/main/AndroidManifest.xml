@@ -42,12 +42,11 @@
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
 
-        <!-- Maps API key is injected at build time via manifestPlaceholders
-             (MAPS_API_KEY from android/local.properties or the MAPS_API_KEY
-             CI secret). No key is committed to the repository. -->
+        <!-- Maps API key: embedded literally (com.google.android.geo.API_KEY),
+             same style as the source app. -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="${MAPS_API_KEY}" />
+            android:value="AIzaSyDkKyX-w0P1SBgOCmqjfZVMOGUiAiCbhLA" />
 
         <meta-data
             android:name="com.google.android.gms.version"
