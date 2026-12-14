@@ -69,46 +69,10 @@ class AkedlyAuthService {
     }
   }
 
-  /// F3 registration: step 2 — server verifies OTP then creates the
-  /// passwordless Auth identity + role doc in the bound collection.
-  /// New flow, phase 1 — create a pending request, no OTP.
-  /// The server stores a pending doc for admin review and sends the OTP
-  /// only after approval, at first login. Returns success carrying the
-  /// requestId, or failure carrying the server message.
-  Future<AuthResult> registerRequest({
-    required String phoneNumber,
-    required String role,
-    required Map<String, dynamic> profile,
-  }) async {
-    try {
-      final response = await http.post(
-        Uri.parse('$_baseUrl/register-request'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'phoneNumber': phoneNumber,
-          'role': role,
-          'profile': profile,
-        }),
-      );
-      final resData =
-          response.body.isNotEmpty ? jsonDecode(response.body) : null;
-      if (response.statusCode == 200) {
-        final data = resData is Map ? resData['data'] : null;
-        String? requestId;
-        if (data is Map && data['requestId'] != null) {
-          requestId = data['requestId'].toString();
-        }
-        return AuthResult.success(data: requestId ?? '');
-      }
-      String? message;
-      if (resData is Map && resData['message'] != null) {
-        message = resData['message'].toString();
-      }
-      return AuthResult.failure(message: message ?? 'فشل إرسال الطلب');
-    } catch (e) {
-      return AuthResult.failure(message: 'خطأ تقني في شبكة الاتصال: $e');
-    }
-  }
+  /// Retired: the phone-keyed register-request path created pending docs
+  /// keyed by phone number. Registration is OTP-first via [registerSend] +
+  /// [registerVerify], which creates UID-keyed docs server-side. This stub
+  /// stays deleted so no caller can recreate a phone-keyed account doc.
 
   /// Builds the registration profile for [role]. Pure and testable:
   /// vehicle/referral ride along only for free_driver (kept for the admin
